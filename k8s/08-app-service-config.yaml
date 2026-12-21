@@ -1,0 +1,53 @@
+﻿apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: app-service-sa
+  namespace: apartment-booking
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-service-config
+  namespace: apartment-booking
+data:
+  RBAC_SERVICE_URL: "http://rbac-service:8000"
+  logging.json: |
+    {
+      "version": 1,
+      "disable_existing_loggers": false,
+      "formatters": {
+        "standard": {
+          "format": "%(asctime)s %(levelname)s %(name)s %(message)s"
+        }
+      },
+      "handlers": {
+        "console": {
+          "class": "logging.StreamHandler",
+          "formatter": "standard",
+          "stream": "ext://sys.stdout"
+        },
+        "file": {
+          "class": "logging.handlers.RotatingFileHandler",
+          "formatter": "standard",
+          "filename": "/shared/app.log",
+          "maxBytes": 1048576,
+          "backupCount": 2
+        }
+      },
+      "root": {
+        "level": "INFO",
+        "handlers": ["console", "file"]
+      },
+      "loggers": {
+        "uvicorn": {
+          "level": "INFO",
+          "handlers": ["console", "file"],
+          "propagate": false
+        },
+        "uvicorn.access": {
+          "level": "INFO",
+          "propagate": true
+        }
+      }
+    }

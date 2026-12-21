@@ -1,0 +1,80 @@
+
+services:
+
+  rbac-db:
+    image: mysql:8.0
+    restart: unless-stopped
+    env_file:
+      - .env.rbac
+    volumes:
+      - rbac_mysql_data:/var/lib/mysql
+    networks:
+      - apartment_network
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'mysqladmin ping -h 127.0.0.1 -uroot -p"$$MYSQL_ROOT_PASSWORD" --silent'
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  app-db:
+    image: mysql:8.0
+    restart: unless-stopped
+    env_file:
+      - .env.app
+    volumes:
+      - app_mysql_data:/var/lib/mysql
+    networks:
+      - apartment_network
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'mysqladmin ping -h 127.0.0.1 -uroot -p"$$MYSQL_ROOT_PASSWORD" --silent'
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  rbac-service:
+    build:
+      context: ./rbac-service
+      dockerfile: Dockerfile
+    image: apartment-rbac-service:1.0.0
+    restart: unless-stopped
+    env_file:
+      - .env.rbac
+    ports:
+      - "127.0.0.1:8001:8000"
+    depends_on:
+      rbac-db:
+        condition: service_healthy
+    networks:
+      - apartment_network
+
+  app-service:
+    build:
+      context: ./app-service
+      dockerfile: Dockerfile
+    image: apartment-app-service:1.0.0
+    restart: unless-stopped
+    env_file:
+      - .env.app
+    ports:
+      - "127.0.0.1:8002:8000"
+    depends_on:
+      app-db:
+        condition: service_healthy
+      rbac-service:
+        condition: service_started
+    networks:
+      - apartment_network
+
+volumes:
+  rbac_mysql_data:
+  app_mysql_data:
+
+networks:
+  apartment_network:
+    driver: bridge

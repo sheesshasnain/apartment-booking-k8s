@@ -1,0 +1,87 @@
+﻿apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: service-health-monitor
+  namespace: apartment-booking
+  labels:
+    app: service-health-monitor
+    tier: monitoring
+    version: "1.0.0"
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: service-health-monitor
+  template:
+    metadata:
+      labels:
+        app: service-health-monitor
+        tier: monitoring
+        version: "1.0.0"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: health-monitor
+          image: busybox:1.36.1
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                echo "$(date -u) Running service health checks"
+
+                if wget -q -T 5 -O /dev/null http://app-service:8000/health; then
+                  echo "APP SERVICE: HEALTHY"
+                else
+                  echo "APP SERVICE: UNAVAILABLE"
+                fi
+
+                if wget -q -T 5 -O /dev/null http://rbac-service:8000/health; then
+                  echo "RBAC SERVICE: HEALTHY"
+                else
+                  echo "RBAC SERVICE: UNAVAILABLE"
+                fi
+
+                date +%s > /health/heartbeat
+                sleep 30
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          readinessProbe:
+            exec:
+              command: ["test", "-s", "/health/heartbeat"]
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  test -s /health/heartbeat &&
+                  [ "$(( $(date +%s) - $(cat /health/heartbeat) ))" -lt 120 ]
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: heartbeat
+              mountPath: /health
+      volumes:
+        - name: heartbeat
+          emptyDir:
+            sizeLimit: 1Mi

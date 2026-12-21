@@ -1,0 +1,41 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  annotations:
+    local.path.provisioner/selected-node: desktop-worker
+    pv.kubernetes.io/provisioned-by: rancher.io/local-path
+  creationTimestamp: "2026-12-17T07:29:30Z"
+  finalizers:
+  - kubernetes.io/pv-protection
+  name: pvc-78cdfdf6-86c5-4f43-a626-ec22fa3d250c
+  resourceVersion: "5452"
+  uid: c72b6640-e6e2-44bd-926d-8d9658526b76
+spec:
+  accessModes:
+  - ReadWriteOnce
+  capacity:
+    storage: 2Gi
+  claimRef:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    name: mysql-data-app-db-0
+    namespace: apartment-booking
+    resourceVersion: "5418"
+    uid: 78cdfdf6-86c5-4f43-a626-ec22fa3d250c
+  hostPath:
+    path: /var/local-path-provisioner/pvc-78cdfdf6-86c5-4f43-a626-ec22fa3d250c_apartment-booking_mysql-data-app-db-0
+    type: DirectoryOrCreate
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - desktop-worker
+  persistentVolumeReclaimPolicy: Delete
+  storageClassName: standard
+  volumeMode: Filesystem
+status:
+  lastPhaseTransitionTime: "2026-12-17T07:29:30Z"
+  phase: Bound

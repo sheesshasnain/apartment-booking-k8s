@@ -1,0 +1,21 @@
+﻿apiVersion: batch/v1
+kind: Job
+metadata:
+  name: app-db-init
+  namespace: apartment-booking
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: database-init
+          image: apartment-app-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -m
+            - app.init_db
+          envFrom:
+            - secretRef:
+                name: app-secrets

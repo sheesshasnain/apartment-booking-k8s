@@ -1,0 +1,138 @@
+﻿apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-monitor
+  namespace: apartment-booking
+  labels:
+    app: node-monitor
+    tier: monitoring
+    version: "1.0.0"
+spec:
+  selector:
+    matchLabels:
+      app: node-monitor
+  template:
+    metadata:
+      labels:
+        app: node-monitor
+        tier: monitoring
+        version: "1.0.0"
+    spec:
+      serviceAccountName: node-monitor-sa
+      automountServiceAccountToken: true
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+        - key: node-role.kubernetes.io/master
+          operator: Exists
+          effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: node-monitor
+          image: python:3.11-slim
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-u", "-c"]
+          args:
+            - |
+              import os
+              import ssl
+              import json
+              import time
+              import urllib.request
+              from pathlib import Path
+
+              node = os.environ["NODE_NAME"]
+              sa = Path("/var/run/secrets/kubernetes.io/serviceaccount")
+
+              context = ssl.create_default_context(
+                  cafile=str(sa / "ca.crt")
+              )
+
+              while True:
+                  try:
+                      token = (sa / "token").read_text().strip()
+                      request = urllib.request.Request(
+                          f"https://kubernetes.default.svc/api/v1/nodes/{node}",
+                          headers={"Authorization": f"Bearer {token}"}
+                      )
+
+                      with urllib.request.urlopen(
+                          request, context=context, timeout=5
+                      ) as response:
+                          data = json.load(response)
+
+                      conditions = data["status"]["conditions"]
+                      ready = next(
+                          (c["status"] for c in conditions
+                           if c["type"] == "Ready"),
+                          "Unknown"
+                      )
+
+                      print(f"NODE: {node} | READY: {ready}")
+
+                      Path("/health/ready").touch()
+
+                  except Exception as exc:
+                      print(f"Node monitoring error: {exc}")
+                      Path("/health/ready").unlink(missing_ok=True)
+
+                  try:
+                      entries = len(os.listdir("/host/var/log"))
+                      print(f"Host log directory entries: {entries}")
+                  except OSError as exc:
+                      print(f"Host log access: {exc}")
+
+                  Path("/health/heartbeat").touch()
+                  time.sleep(30)
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+          readinessProbe:
+            exec:
+              command: ["test", "-f", "/health/ready"]
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - |
+                  import time, os, sys
+                  sys.exit(0 if time.time() - os.stat("/health/heartbeat").st_mtime < 120 else 1)
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: host-logs
+              mountPath: /host/var/log
+              readOnly: true
+            - name: health
+              mountPath: /health
+      volumes:
+        - name: host-logs
+          hostPath:
+            path: /var/log
+            type: Directory
+        - name: health
+          emptyDir:
+            sizeLimit: 1Mi

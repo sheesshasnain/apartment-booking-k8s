@@ -1,0 +1,193 @@
+﻿apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-service
+  namespace: apartment-booking
+  labels:
+    app: app-service
+    tier: backend
+    version: "1.1.0"
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: app-service
+  template:
+    metadata:
+      labels:
+        app: app-service
+        tier: backend
+        version: "1.1.0"
+    spec:
+      serviceAccountName: app-service-sa
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+
+      initContainers:
+        - name: wait-for-db
+          image: apartment-app-service:1.1.0
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-c"]
+          args:
+            - |
+              import time
+              from sqlalchemy import text
+              from app.database import engine
+
+              for attempt in range(30):
+                  try:
+                      with engine.connect() as conn:
+                          conn.execute(text("SELECT 1"))
+                      print("Database connection successful")
+                      break
+                  except Exception:
+                      print(f"Waiting for database: {attempt + 1}/30")
+                      time.sleep(3)
+              else:
+                  raise SystemExit("Database unavailable")
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: DATABASE_URL
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+
+      containers:
+        - name: app-service
+          image: apartment-app-service:1.1.0
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "uvicorn"]
+          args:
+            - "app.main:app"
+            - "--host"
+            - "0.0.0.0"
+            - "--port"
+            - "8000"
+            - "--log-config"
+            - "/etc/app-logging/logging.json"
+          ports:
+            - containerPort: 8000
+              name: http
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: DATABASE_URL
+            - name: RBAC_SERVICE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: app-service-config
+                  key: RBAC_SERVICE_URL
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8000
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: shared-logs
+              mountPath: /shared
+            - name: logging-config
+              mountPath: /etc/app-logging
+              readOnly: true
+
+        - name: log-sidecar
+          image: apartment-app-service:1.1.0
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              until [ -f /shared/app.log ]; do
+                sleep 1
+              done
+              exec tail -n +1 -F /shared/app.log
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+          readinessProbe:
+            exec:
+              command: ["test", "-r", "/shared/app.log"]
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["test", "-r", "/shared/app.log"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: shared-logs
+              mountPath: /shared
+              readOnly: true
+
+      volumes:
+        - name: shared-logs
+          emptyDir:
+            sizeLimit: 32Mi
+        - name: logging-config
+          configMap:
+            name: app-service-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: app-service
+  namespace: apartment-booking
+spec:
+  type: ClusterIP
+  selector:
+    app: app-service
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000

@@ -1,0 +1,82 @@
+﻿apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: booking-cleanup
+  namespace: apartment-booking
+  labels:
+    app: booking-cleanup
+    tier: maintenance
+    version: "1.1.0"
+spec:
+  schedule: "0 1 * * *"
+  timeZone: "Asia/Karachi"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 600
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 300
+      template:
+        metadata:
+          labels:
+            app: booking-cleanup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: booking-cleanup
+              image: apartment-app-service:1.1.0
+              imagePullPolicy: IfNotPresent
+              command: ["python", "-c"]
+              args:
+                - |
+                  from datetime import datetime, timezone, timedelta
+                  from sqlalchemy import update
+                  from app.database import SessionLocal
+                  from app.models import Booking
+
+                  cutoff = datetime.now(
+                      timezone(timedelta(hours=5))
+                  ).date()
+
+                  print(f"Starting booking cleanup. Cutoff: {cutoff}")
+
+                  with SessionLocal() as db:
+                      result = db.execute(
+                          update(Booking)
+                          .where(
+                              Booking.status == "confirmed",
+                              Booking.check_out < cutoff
+                          )
+                          .values(status="completed")
+                      )
+                      db.commit()
+                      print(f"Completed bookings: {result.rowcount}")
+
+                  print("BOOKING CLEANUP COMPLETED SUCCESSFULLY")
+              env:
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: app-secrets
+                      key: DATABASE_URL
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]

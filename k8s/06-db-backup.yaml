@@ -1,0 +1,159 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: database-backups
+  namespace: apartment-booking
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: standard
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: database-backup
+  namespace: apartment-booking
+spec:
+  schedule: "0 2 * * *"
+  timeZone: "Asia/Karachi"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      ttlSecondsAfterFinished: 86400
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: mysql-backup
+              image: mysql:8.0
+              imagePullPolicy: IfNotPresent
+              command:
+                - /bin/bash
+                - -c
+              args:
+                - |
+                  set -Eeuo pipefail
+                  umask 077
+
+                  BACKUP_DIR="/backups"
+                  STAMP=$(date -u +%Y%m%d_%H%M%S)
+
+                  mkdir -p "$BACKUP_DIR"
+
+                  dump_database() {
+                    local label="$1"
+                    local host="$2"
+                    local database="$3"
+                    local user="$4"
+                    local password="$5"
+
+                    local final="${BACKUP_DIR}/${label}_${STAMP}.sql.gz"
+                    local temp="${final}.tmp"
+
+                    echo "Starting backup: ${label}"
+
+                    MYSQL_PWD="$password" mysqldump \
+                      --host="$host" \
+                      --port=3306 \
+                      --user="$user" \
+                      --single-transaction \
+                      --quick \
+                      --no-tablespaces \
+                      "$database" | gzip -9 > "$temp"
+
+                    gzip -t "$temp"
+                    mv "$temp" "$final"
+
+                    sha256sum "$final" > "${final}.sha256"
+
+                    sha256sum -c "${final}.sha256"
+
+                    echo "Backup completed: ${final}"
+                  }
+
+                  dump_database \
+                    "app_db" \
+                    "app-db" \
+                    "$APP_DB_NAME" \
+                    "$APP_DB_USER" \
+                    "$APP_DB_PASSWORD"
+
+                  dump_database \
+                    "rbac_db" \
+                    "rbac-db" \
+                    "$RBAC_DB_NAME" \
+                    "$RBAC_DB_USER" \
+                    "$RBAC_DB_PASSWORD"
+
+                  echo "Removing backups older than 7 days"
+
+                  find "$BACKUP_DIR" -type f \
+                    \( -name '*.sql.gz' -o -name '*.sql.gz.sha256' \) \
+                    -mmin +10080 -delete
+
+                  echo "Current backup files:"
+                  ls -lh "$BACKUP_DIR"
+
+                  echo "ALL DATABASE BACKUPS COMPLETED SUCCESSFULLY"
+
+              env:
+                - name: APP_DB_NAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: app-secrets
+                      key: MYSQL_DATABASE
+
+                - name: APP_DB_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: app-secrets
+                      key: MYSQL_USER
+
+                - name: APP_DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: app-secrets
+                      key: MYSQL_PASSWORD
+
+                - name: RBAC_DB_NAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: rbac-secrets
+                      key: MYSQL_DATABASE
+
+                - name: RBAC_DB_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: rbac-secrets
+                      key: MYSQL_USER
+
+                - name: RBAC_DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: rbac-secrets
+                      key: MYSQL_PASSWORD
+
+              volumeMounts:
+                - name: backup-storage
+                  mountPath: /backups
+
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+
+          volumes:
+            - name: backup-storage
+              persistentVolumeClaim:
+                claimName: database-backups

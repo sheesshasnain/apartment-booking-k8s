@@ -1,0 +1,54 @@
+
+services:
+
+  rbac-db:
+    image: mysql:8.0
+    container_name: rbac-db
+    restart: unless-stopped
+
+    env_file:
+      - .env.rbac
+
+    volumes:
+      - rbac_mysql_data:/var/lib/mysql
+
+    networks:
+      - rbac_network
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  rbac-service:
+    build:
+      context: ./rbac-service
+      dockerfile: Dockerfile
+
+    image: apartment-rbac-service:1.0.0
+    container_name: rbac-service
+    restart: unless-stopped
+
+    env_file:
+      - .env.rbac
+
+    ports:
+      - "127.0.0.1:8001:8000"
+
+    depends_on:
+      rbac-db:
+        condition: service_healthy
+
+    networks:
+      - rbac_network
+
+volumes:
+  rbac_mysql_data:
+
+networks:
+  rbac_network:
+    driver: bridge

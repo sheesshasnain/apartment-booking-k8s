@@ -1,0 +1,35 @@
+﻿
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: apartment-booking-ingress
+  namespace: apartment-booking
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: apartment.localhost
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: app-service
+                port:
+                  number: 8000
+
+          - path: /auth
+            pathType: Prefix
+            backend:
+              service:
+                name: rbac-service
+                port:
+                  number: 8000
+
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
