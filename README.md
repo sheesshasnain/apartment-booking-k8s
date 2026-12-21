@@ -1,242 +1,285 @@
-# Apartment Booking Application
+﻿# Apartment Booking System — Kubernetes
 
-A full-stack apartment booking application deployed on AWS EC2 using Docker Compose.
+A containerized apartment booking system deployed using a microservices architecture on Kubernetes.
 
-The application provides apartment browsing, customer authentication, booking management, and administrative functionality.
+## Project Overview
+
+The system separates apartment booking, authentication, authorization, frontend delivery, and database management into independent components.
 
 ## Technology Stack
 
-| Component | Technology |
-|---|---|
-| Frontend | React, Vite |
-| Web Server | Nginx |
-| Backend | Python, FastAPI |
-| Database | MySQL 8 |
-| Authentication | JWT, Argon2 |
-| Containerization | Docker, Docker Compose |
-| Cloud Hosting | AWS EC2 |
-| Image Registry | Docker Hub |
-| Version Control | GitHub |
-
-## Features
-
-### Customer Features
-- Register and log in using email and password.
-- Browse available apartments.
-- Filter apartments by city, price, bedrooms, and dates.
-- Create apartment bookings.
-- View personal booking history.
-- Cancel bookings.
-
-### Administrator Features
-- Access an administrator dashboard.
-- Create, update, and deactivate apartment listings.
-- View customer and booking information.
-
-### Backend Functionality
-- JWT authentication.
-- Argon2 password hashing.
-- Role-based authorization.
-- Booking date validation.
-- Automatic booking price calculation.
-- Overlapping booking rejection.
-- REST API documentation using FastAPI Swagger UI.
+- Python and FastAPI
+- MySQL
+- Docker and Docker Compose
+- Kubernetes
+- Traefik Ingress Controller
+- Nginx
+- JWT Authentication
+- Role-Based Access Control (RBAC)
+- Git and GitHub
 
 ## System Architecture
 
+```mermaid
+flowchart TD
+    U[User] --> T[Traefik Ingress]
+    T --> F[Frontend]
+    T --> A[App Service]
+    T --> R[RBAC Service]
+    A -->|Token Verification| R
+    A --> D1[(Application MySQL)]
+    R --> D2[(RBAC MySQL)]
+    D1 --> P1[Persistent Volume]
+    D2 --> P2[Persistent Volume]
+    D1 --> B[Database Backup]
+    D2 --> B
+    B --> P3[Backup Storage]
+```
+
+## Project Structure
+
 ```text
-User's Browser
-      |
-      | SSH Tunnel
-      v
-AWS EC2 (Ubuntu)
-      |
-      v
-Docker Compose
-      |
-      +-- React Frontend
-      |     Nginx :80
-      |     Host: 127.0.0.1:3000
-      |          |
-      |          | /api/*
-      |          v
-      +-- FastAPI Backend
-      |     Container :8000
-      |     Host: 127.0.0.1:8000
-      |          |
-      |          v
-      +-- MySQL Database
-            Container :3306
-            Internal Docker network
-            Persistent named volume
+apartment-booking-k8s/
+├── app/
+├── app-service/
+├── rbac-service/
+├── frontend/
+├── k8s/
+├── docs/
+├── tests/
+├── Dockerfile
+├── docker-compose.yml
+├── docker-compose.microservices.yml
+├── docker-compose.rbac.yml
+├── requirements.txt
+└── README.md
 ```
 
-All services communicate using the internal Docker network.
+## Kubernetes Resources
 
-The frontend and backend are accessible on the EC2 host through localhost-only port bindings. MySQL is not published on the host.
+| Resource | Purpose |
+|---|---|
+| Namespace | Application resource isolation |
+| Deployment | Frontend and backend microservices |
+| StatefulSet | Persistent MySQL databases |
+| Service | Internal and external connectivity |
+| Ingress | HTTP traffic routing through Traefik |
+| ConfigMap | Application configuration |
+| Secret | Sensitive environment configuration |
+| PersistentVolumeClaim | Persistent database and backup storage |
+| Job | Database initialization and manual operations |
+| CronJob | Scheduled backups and booking cleanup |
+| DaemonSet | Node-level monitoring |
+| ReplicaSet | Standalone service health monitoring |
+| ServiceAccount | Kubernetes workload identity |
+| RBAC | Kubernetes resource access control |
+| Init Container | Database readiness verification |
+| Sidecar Container | Application log monitoring |
 
-## Docker Images
+## Kubernetes Manifests
 
-Backend Docker Hub image:
+| File | Description |
+|---|---|
+| 01-databases.yaml | Database infrastructure |
+| 02-rbac-service.yaml | Authentication and authorization service |
+| 03-app-db-init.yaml | Application database initialization |
+| 04-app-service.yaml | Apartment booking backend |
+| 05-frontend.yaml | Frontend deployment and service |
+| 06-db-backup.yaml | Database backup resources |
+| 07-booking-cleanup.yaml | Scheduled booking cleanup |
+| 08-app-service-config.yaml | Application configuration |
+| 09-debug-pod.yaml | Network and service diagnostics |
+| 10-replicaset-health-monitor.yaml | Standalone health monitoring |
+| 11-node-monitor-rbac.yaml | Node monitor permissions |
+| 12-daemonset-node-monitor.yaml | Node monitoring DaemonSet |
+| 13-developer-rbac.yaml | Developer access permissions |
+| 14-apartment-ingress.yaml | Application ingress routing |
 
-`sheesshasnain/apartment-booking:1.0.0`
+## Deployment Prerequisites
 
-Frontend image:
+- Docker Desktop with Kubernetes enabled
+- kubectl CLI
+- Git
+- Available application container images
+- Traefik Ingress Controller
+- A compatible persistent storage provisioner
+- Required application and database secrets
 
-`apartment-frontend:1.0.2`
+## Deployment
 
-The frontend image is built from `frontend/Dockerfile` using a multi-stage Node.js and Nginx build.
-
-## Environment Configuration
-
-Copy `.env.example` to `.env` and configure the required environment variables.
-
-Use strong, unique passwords and a secure JWT secret.
-
-Never commit `.env`, SSH private keys, database passwords, or other credentials to GitHub.
-
-## Running with Docker Compose
-
-Ensure Docker Engine and the Docker Compose plugin are installed.
-
-From the project directory:
+Clone the repository:
 
 ```bash
-docker compose build frontend
-docker compose pull db app
-docker compose up -d
+git clone https://github.com/sheesshasnain/apartment-booking-k8s.git
+cd apartment-booking-k8s
 ```
 
-Verify the services:
+Verify Kubernetes connectivity:
 
 ```bash
-docker compose ps
+kubectl cluster-info
+kubectl get nodes
 ```
 
-Check backend health:
+Create the application namespace if it does not already exist:
 
 ```bash
-curl http://127.0.0.1:8000/health
+kubectl create namespace apartment-booking
 ```
 
-Check the frontend:
+Configure the required application and RBAC secrets using secure local credentials before deploying the workloads.
+
+The application requires database connection settings and the RBAC service URL. The authentication service additionally requires a JWT signing secret.
+
+Review the manifests, image references, storage configuration and dependencies before applying them.
 
 ```bash
-curl http://127.0.0.1:3000/
+kubectl apply -f k8s/
 ```
 
-Check API routing through Nginx:
+Monitor deployment progress:
 
 ```bash
-curl http://127.0.0.1:3000/api/apartments
+kubectl get all -n apartment-booking
+kubectl get pvc -n apartment-booking
+kubectl get ingress -n apartment-booking
 ```
 
-## AWS EC2 Deployment
+## Accessing the Application
 
-The application was deployed on an Ubuntu EC2 instance.
-
-### Infrastructure Configuration
-
-- AWS EC2 instance running Ubuntu.
-- Docker Engine and Docker Compose installed.
-- FastAPI backend pulled from Docker Hub.
-- React frontend built as a Docker image.
-- MySQL running as a separate container.
-- Internal Docker networking.
-- Persistent MySQL named volume.
-- Automatic container restart policies.
-
-### Security Configuration
-
-The EC2 security group permits inbound SSH traffic on port 22 from an authorized public IP address only.
-
-The frontend and backend ports are bound to `127.0.0.1`.
-
-The MySQL database is accessible only through the internal Docker network.
-
-No public HTTP, API, or MySQL ports are required for this SSH-only deployment.
-
-### Access Through SSH Tunnel
-
-From Windows PowerShell:
-
-```powershell
-ssh -i "PATH_TO_PRIVATE_KEY.pem" -N -L 3000:127.0.0.1:3000 -L 8080:127.0.0.1:8000 ubuntu@EC2_PUBLIC_IP
-```
-
-Keep the terminal open.
-
-Application frontend:
-
-`http://localhost:3000`
-
-FastAPI Swagger documentation:
-
-`http://localhost:8080/docs`
-
-## Database Persistence
-
-MySQL uses a Docker named volume:
-
-`apartment-booking_mysql_data`
-
-The volume is mounted inside the database container at:
-
-`/var/lib/mysql`
-
-This preserves database files independently of the container lifecycle.
-
-Avoid deleting the volume when recreating containers.
-
-## Deployment Verification
-
-The following checks were successfully performed on the deployed application:
-
-- Customer registration and login.
-- Administrator login and dashboard access.
-- Apartment listing and retrieval.
-- Booking creation.
-- Viewing customer bookings.
-- Booking cancellation.
-- Frontend HTTP response: 200.
-- API HTTP response: 200.
-- Nginx reverse proxy routing.
-- Healthy FastAPI and MySQL containers.
-- Restricted EC2 security group.
-- Persistent MySQL volume configuration.
-- Automatic Docker container restart after EC2 reboot.
-
-All three containers successfully recovered following an actual EC2 reboot, and the frontend and API returned HTTP 200 afterward.
-
-## Automated Testing
-
-The repository includes pytest test files.
-
-Install dependencies and run:
+For local access, forward the Traefik service:
 
 ```bash
-python -m pip install -r requirements.txt
-python -m pytest -v
+kubectl port-forward -n traefik svc/traefik 8081:80
 ```
 
-The automated test suite uses an isolated SQLite test database as documented in the original project setup.
+Test the frontend:
 
-**Note:** The final pytest results are pending verification. Manual testing of the deployed application has been completed.
+```bash
+curl -H "Host: apartment.localhost" http://127.0.0.1:8081/
+```
 
-## Booking Concurrency Consideration
+Test the apartment API:
 
-The application checks for overlapping bookings before creating a reservation.
+```bash
+curl -H "Host: apartment.localhost" http://127.0.0.1:8081/api/apartments
+```
 
-For production-grade concurrency safety, additional transactional locking or database-level safeguards should be implemented to prevent simultaneous requests from creating conflicting bookings.
+On Windows PowerShell, use curl.exe instead of curl.
+
+## Scaling and Availability
+
+The demonstrated deployment includes:
+
+| Component | Replicas |
+|---|---:|
+| Frontend | 2 |
+| Application Service | 2 |
+| RBAC Service | 2 |
+| Application Database | 1 |
+| RBAC Database | 1 |
+| Health Monitor | 3 |
+| Node Monitor | One per node |
+
+Manual scaling example:
+
+```bash
+kubectl scale deployment app-service --replicas=3 -n apartment-booking
+```
+
+The database StatefulSets use persistent storage. Single-replica databases do not provide database-level high availability.
+
+## Persistent Storage
+
+| Storage | Capacity |
+|---|---:|
+| Application Database | 2 Gi |
+| RBAC Database | 2 Gi |
+| Database Backup | 5 Gi |
+
+Database volumes preserve data independently of application pod replacement.
+
+The root-level PV backup manifests are retained for recovery reference and should not be applied blindly to another cluster.
+
+## Backup and Maintenance
+
+Scheduled maintenance is configured using Kubernetes CronJobs.
+
+| Task | Schedule |
+|---|---|
+| Booking Cleanup | Daily at 01:00 |
+| Database Backup | Daily at 02:00 |
+
+Timezone: Asia/Karachi.
+
+Inspect scheduled and completed jobs:
+
+```bash
+kubectl get cronjobs -n apartment-booking
+kubectl get jobs -n apartment-booking
+```
+
+Database backup and restore operations were demonstrated in the local development environment.
+
+## Security
+
+The project implements:
+
+- JWT-based authentication
+- Application-level role-based authorization
+- Kubernetes RBAC and service accounts
+- Separate application and authentication databases
+- Kubernetes Secrets for sensitive configuration
+- Resource requests and limits
+- Container security contexts for selected workloads
+- Health probes and database readiness checks
+- Restricted container capabilities for selected workloads
+
+Actual environment files and credentials must not be committed to Git.
+
+## Testing and Verification
+
+The following results were observed during local testing:
+
+| Test | Result |
+|---|---|
+| Application backend tests | 10 passed |
+| RBAC backend tests | 16 passed |
+| Frontend HTTP request | HTTP 200 |
+| Apartment API request | HTTP 200 |
+| Database query | 2 apartments and 3 bookings |
+| Application deployments | All replicas ready |
+| Database StatefulSets | Both ready |
+| Persistent volume claims | All 3 bound |
+| Backup and cleanup jobs | Completed |
+
+The 26 automated tests were executed against Docker Compose containers. Kubernetes endpoint verification was performed separately.
+
+## Known Limitations
+
+- The local Docker Desktop Kubernetes environment exhibited recurring kube-proxy failures. Application endpoints remained accessible during verification.
+- NetworkPolicy isolation is not yet configured.
+- Horizontal Pod Autoscaling is not configured.
+- The Kubernetes Metrics API is not installed.
+- Legacy development configuration defaults require further security cleanup.
+- The deployment is intended for academic demonstration and development rather than production use.
+
+## Future Improvements
+
+- Resolve cluster-level kube-proxy instability.
+- Introduce NetworkPolicies and stricter workload security.
+- Configure metrics collection and automatic scaling.
+- Implement CI/CD pipelines.
+- Add centralized monitoring and logging.
+- Configure TLS and production-grade secret management.
+- Introduce database replication and disaster recovery automation.
 
 ## Repository
 
-GitHub:
+https://github.com/sheesshasnain/apartment-booking-k8s
 
-https://github.com/sheesshasnain/apartment-booking-application
+## Author
 
-## Deployment Status
+Shees Hasnain
 
-The application has been successfully deployed on AWS EC2, with React, Nginx, FastAPI, and MySQL running through Docker Compose.
-
-The deployment has passed application functionality, HTTP connectivity, security configuration, and EC2 reboot recovery checks.
+Academic Kubernetes and Microservices Project.
